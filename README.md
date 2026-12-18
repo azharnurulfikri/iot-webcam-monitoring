@@ -2,7 +2,7 @@
 
 ## Deskripsi
 
-Program Python untuk mengambil foto dari webcam secara otomatis, menyimpannya di komputer, lalu mengunggahnya ke Google Drive. Foto pertama diambil langsung setelah autentikasi berhasil dan kamera siap. Setelah proses penyimpanan dan upload selesai, program menunggu 300 detik (5 menit) sebelum mengambil foto berikutnya.
+Program Python untuk mengambil foto dari webcam secara otomatis, menyimpannya di komputer, lalu mengunggahnya ke folder Google Drive bernama `IoT Webcam Monitoring`. Foto pertama diambil langsung setelah autentikasi berhasil dan kamera siap. Setelah proses penyimpanan dan upload selesai, program menunggu 300 detik (5 menit) sebelum mengambil foto berikutnya.
 
 Jarak waktu antarfoto mencakup waktu pemrosesan dan upload ditambah jeda 5 menit.
 
@@ -10,10 +10,11 @@ Jarak waktu antarfoto mencakup waktu pemrosesan dan upload ditambah jeda 5 menit
 
 - Mengambil foto otomatis dari webcam index 0.
 - Menyimpan foto JPG dengan nama unik di komputer.
-- Mengunggah foto ke Google Drive menggunakan nama file yang sama.
+- Mengunggah foto ke folder `IoT Webcam Monitoring` di Google Drive menggunakan nama file yang sama.
 - Mengulang pengambilan foto setelah jeda 300 detik.
 - Mempertahankan foto lokal jika upload gagal dan melanjutkan siklus berikutnya.
-- Menampilkan waktu pengambilan serta status penyimpanan dan upload.
+- Mencari folder tujuan dengan pagination dan membuatnya otomatis jika belum tersedia bagi aplikasi.
+- Menampilkan waktu pengambilan, status penyimpanan dan upload, tahap proses, serta jenis exception saat terjadi kegagalan.
 - Menghentikan program dengan Ctrl+C dan melepaskan kamera.
 
 ## Struktur Folder
@@ -38,7 +39,7 @@ pertemuan 14/
 | --- | --- |
 | `main.py` | Menjalankan siklus pengambilan foto, penyimpanan lokal, dan upload otomatis. |
 | `auth_drive.py` | Mengelola autentikasi Google dan mengembalikan kredensial untuk Drive API. |
-| `upload_drive.py` | Menyediakan fungsi `upload_photo()` yang dipanggil program utama dan dapat digunakan untuk upload satu foto. |
+| `upload_drive.py` | Menyediakan `upload_photo()`, mencari atau membuat folder tujuan dengan pagination, mengunggah foto, dan melaporkan tahap kegagalan secara aman. |
 | `test_webcam.py` | Pengujian webcam manual dengan preview; tekan S untuk menyimpan foto atau Q untuk keluar. |
 | `requirements.txt` | Mencantumkan dependensi pihak ketiga yang perlu dipasang. |
 
@@ -101,7 +102,7 @@ python -m pip install -r requirements.txt
 
 7. Tempatkan file yang diunduh pada `credentials/credentials.json`, bukan di root project. Jangan tempel isinya ke kode atau README.
 
-Pada penggunaan pertama, browser akan terbuka untuk login dan persetujuan akses. Setelah berhasil, program menyimpan `token.json` di root project untuk digunakan kembali. Kode memakai izin `drive.file` untuk file yang dibuat atau diotorisasi melalui aplikasi.
+Pada penggunaan pertama, browser akan terbuka untuk login dan persetujuan akses. Setelah berhasil, program menyimpan `token.json` di root project untuk digunakan kembali. Kode memakai izin `drive.file` untuk file yang dibuat atau diotorisasi melalui aplikasi. Folder yang dibuat manual dan belum diotorisasi dapat tidak terlihat oleh aplikasi. Folder tujuan yang sudah ada dan terlihat akan digunakan kembali; jika tidak ditemukan, aplikasi membuat folder baru dengan nama yang sama.
 
 Referensi: [Panduan resmi Google Drive API untuk Python](https://developers.google.com/workspace/drive/api/quickstart/python).
 
@@ -113,7 +114,9 @@ Dari folder project dengan `.venv` aktif, jalankan:
 python main.py
 ```
 
-Program mengautentikasi Google Drive sebelum membuka webcam. Setelah kamera siap, foto pertama langsung diambil dan disimpan, kemudian diunggah melalui fungsi pada `upload_drive.py`. Setiap upload memakai autentikasi dan service Drive API v3 yang dikelola helper tersebut.
+Program mengautentikasi Google Drive sebelum membuka webcam. Setelah kamera siap, foto pertama langsung diambil dan disimpan, kemudian diunggah melalui fungsi pada `upload_drive.py`. Setiap upload memakai autentikasi dan service Drive API v3 yang dikelola helper tersebut. Sebelum upload, program mencari folder tujuan, lalu memakai ID folder sebagai parent foto.
+
+Terminal menampilkan tahap membuat service, mencari folder, membuat folder jika diperlukan, menyiapkan foto, mengunggah foto, dan membersihkan resource. Jika gagal, program menampilkan tahap dan kelas exception, misalnya `TimeoutError`. Untuk `HttpError`, status HTTP serta pesan dan alasan API yang dikenali aman ditampilkan; pesan lain disaring. Error cleanup dilaporkan terpisah agar tidak menutupi error utama.
 
 Biarkan terminal terbuka selama monitoring. Tekan **Ctrl+C** untuk menghentikan program. Jika kamera tidak dapat dibuka atau frame gagal diambil, program menampilkan pesan dan berhenti. Jika upload gagal, foto lokal tetap tersedia dan program melanjutkan ke siklus berikutnya setelah jeda. Foto gagal upload tidak otomatis dicoba ulang.
 
@@ -125,9 +128,13 @@ Foto disimpan dalam folder `captures/` di samping `main.py`. Folder dibuat otoma
 webcam_YYYYMMDD_HHMMSS_microseconds.jpg
 ```
 
-Waktu pada nama file mengikuti jam lokal komputer. Foto yang berhasil diunggah memakai nama yang sama di Google Drive. Karena belum ada folder tujuan Drive khusus, upload disimpan di My Drive akun yang digunakan untuk autentikasi.
+Waktu pada nama file mengikuti jam lokal komputer. Foto yang berhasil diunggah memakai nama yang sama di folder **IoT Webcam Monitoring** pada root My Drive akun yang digunakan untuk autentikasi. Foto lokal tetap tersedia di `captures/`, termasuk ketika upload gagal.
+
+Pencarian folder menggunakan Google Drive API v3, mengecualikan folder di sampah, dan memeriksa halaman berikutnya melalui `nextPageToken` sampai folder ditemukan atau seluruh halaman selesai. Folder yang ditemukan digunakan kembali. Jika tidak ditemukan setelah pencarian selesai, program membuat folder secara otomatis. Jika pencarian dilaporkan belum lengkap, pembuatan folder dibatalkan.
 
 Jeda 300 detik dimulai setelah proses penyimpanan dan percobaan upload selesai. Gangguan jaringan dapat memperpanjang waktu satu siklus.
+
+**Catatan pengujian:** Berdasarkan laporan pengujian terbaru pengguna, dua siklus pengambilan dan upload foto berturut-turut berhasil. Hasil ini tidak menyatakan bahwa pengujian monitoring jangka panjang atau seluruh skenario kegagalan sudah dilakukan.
 
 ## Keamanan
 
